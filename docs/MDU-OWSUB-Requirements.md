@@ -35,7 +35,7 @@ This document specifies required behavior, not verified existing functionality. 
 
 - **MDU-SUB-11:** Expose eligible plan list, purchase initiation with idempotency key and owned purchase status; forward plan code/version, not trusted client price or tenant/property identifiers.
 - **MDU-SUB-12:** Preserve authoritative checkout URL and purchase/payment/subscription/activation status; never treat browser redirect as proof of payment or handle card data/provider credentials.
-- **MDU-SUB-13:** Use HTTPS, narrowly scoped authenticated service calls, token redaction, safe error mapping and current backend authorization. Account/history access is separate from apartment entitlement; logout is not Wi-Fi disconnection.
+- **MDU-SUB-13:** Use HTTPS, narrowly scoped authenticated service calls, token redaction, safe error mapping and current backend authorization. Account/history access is separate from apartment entitlement; logout is not Wi-Fi disconnection. Enforce subscriber-type authorization for existing Residential-only APIs using the trusted subscriberType obtained from OWPROV. Reject MDU subscribers from accessing Residential-only device management, configuration and network administration APIs unless explicitly supported and authorized for MDU. Apply authorization at the API level, independently of UI restrictions. Return HTTP 403 for unauthorized operations.
 
 ## 3. Interfaces and communication
 
@@ -79,6 +79,7 @@ OWSEC authentication, OWPROV context/profile, MDU feature authorization and orch
 | AC-SUB-07 | Cross-subscriber purchase/status requests denied; no client identity override (P02, D11). |
 | AC-SUB-08 | Idempotency key preserved, purchase progress separate from activation (P05–P06). |
 | AC-SUB-09 | Move-out denies former apartment access and token failure prevents protected requests (D12–D13). |
+| AC-SUB-10 | MDU subscribers cannot access Residential-only APIs using valid authentication tokens. Existing Residential API behavior remains unchanged. |
 
 ## 7. Contract finalization / open items
 
