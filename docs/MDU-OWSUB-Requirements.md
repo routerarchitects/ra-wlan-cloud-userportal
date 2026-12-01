@@ -27,9 +27,9 @@ This document specifies required behavior, not verified existing functionality. 
 ### Dashboard and feature APIs
 
 - **MDU-SUB-07:** Expose own registration status from trusted subscriber identity derived from the validated token, even before occupancy association exists; narrowly scoped pre-auth status uses initiating-workflow proof instead. Block apartment resources, plan purchase and PPSK until registration is complete and relevant authorization holds.
-- **MDU-SUB-08:** Route current occupancy, subscription and network summaries through MDU. Preserve separate responses and failure handling; five UI calls are a baseline, not a strict architectural constraint.
+- **MDU-SUB-08:** Route current occupancy, subscription and network summaries through MDU. For authorized subscriber reporting, preserve Billing's distinct purchased expiry (paidUntil), applicable grace duration (gracePeriodSeconds), final authorized internet deadline (accessValidUntil) and current commercial entitlement separately from actual network provisioning status. Do not calculate a deadline, present grace as purchased service or infer active access from an unexpired timestamp. Preserve separate responses/failure handling; five UI calls are a baseline, not a strict architectural constraint.
 - **MDU-SUB-09:** Return no-active-occupancy and confirmed no-subscription states distinctly from service failures. Do not expose former apartment details or infer entitlement from billing.
-- **MDU-SUB-10:** Preserve network summary fields internetEntitlement, localNetworkEntitlement and provisioningStatus; confirmed initial absence is NONE/NONE/NOT_STARTED (illustrative). Do not expose PPSK, VLAN or raw telemetry in summaries.
+- **MDU-SUB-10:** Preserve network summary fields internetEntitlement, localNetworkEntitlement and provisioningStatus; confirmed initial absence is NONE/NONE/NOT_STARTED (illustrative). An accessValidUntil countdown is not proof of provisioning or authorization and must not show remaining grace as active when occupancy or another authorization is revoked. Do not infer entitlement from payment redirect or expose PPSK, VLAN or raw telemetry in summaries.
 
 ### Purchase and security
 
@@ -51,8 +51,8 @@ This document specifies required behavior, not verified existing functionality. 
 | `GET /api/v1/subscriber/profile` | OWSEC validation → OWPROV profile. |
 | `GET /api/v1/mdu/registrations/me` | Protected subscriber operation; forward original token plus OWSUB service identity to MDU. |
 | `GET /api/v1/mdu/occupancy/me` | Protected subscriber operation; MDU validates identity and own occupancy. |
-| `GET /api/v1/mdu/subscription/me` | Protected subscriber operation; MDU returns authorized Billing summary. |
-| `GET /api/v1/mdu/network/me` | Protected subscriber operation; MDU returns authorized network summary. |
+| `GET /api/v1/mdu/subscription/me` | Protected subscriber operation; MDU returns authorized Billing summary with commercial state and distinct paidUntil/gracePeriodSeconds/accessValidUntil. |
+| `GET /api/v1/mdu/network/me` | Protected subscriber operation; MDU returns independent internet/local entitlement and actual provisioning status; no client-side grace calculation. |
 | `GET /api/v1/mdu/plans` | Protected subscriber operation; MDU returns catalogue eligible for validated occupancy/operator. |
 | `POST /api/v1/mdu/purchases` | Protected subscriber operation; original token plus service identity and Idempotency-Key. |
 | `GET /api/v1/mdu/purchases/{purchaseId}` | Protected subscriber operation; MDU enforces purchase ownership. |
@@ -93,7 +93,9 @@ OWSEC authentication, OWPROV context/profile, MDU feature authorization and orch
 | AC-SUB-15 | Public onboarding lookup never discloses occupancy, approved email, subscriber or protected infrastructure data and is protected by rate limiting/abuse controls. |
 | AC-SUB-16 | OWPROV unavailability returns a retryable failure, and disabling a profile after landing lookup causes independent registration revalidation to reject submission. |
 | AC-SUB-17 | Existing explicitly authorized Residential registration remains compatible; missing onboardingId never silently selects Residential registration. |
+| AC-SUB-18 | Subscription summary preserves distinct paidUntil, gracePeriodSeconds and accessValidUntil, while network summary independently reports provisioning; dashboard dates never prove active access or successful payment. |
+| AC-SUB-19 | Occupancy revocation during grace suppresses any active-access implication, and duplicate/delayed entitlement data cannot cause OWSUB to calculate or extend the authoritative deadline. |
 
 ## 7. Contract finalization / open items
 
-Existing OWSUB proxy/SDK code can forward the original Authorization Bearer token and existing OWSEC validation includes subscriber-token validation. Confirm that the subscriber token's intended audience/scope permits both OWPROV and MDU validation while OWSUB service identity remains independently authenticated. If not, finalize that existing contract rather than weakening validation or introducing an unverified MDU-specific delegation/token mechanism. Finalize the public onboarding allowlist/schema, rate limits, error mapping, cache policy, registration workflow proof and timeout/refresh behavior. Detailed PPSK/device/invoice APIs remain in their respective workflows.
+Existing OWSUB proxy/SDK code can forward the original Authorization Bearer token and existing OWSEC validation includes subscriber-token validation. Confirm that the subscriber token's intended audience/scope permits both OWPROV and MDU validation while OWSUB service identity remains independently authenticated. If not, finalize that existing contract rather than weakening validation or introducing an unverified MDU-specific delegation/token mechanism. Finalize subscription/network summary field names, date formatting and suppression behavior after authorization loss; OWSUB must not calculate grace. Also finalize the public onboarding allowlist/schema, rate limits, error mapping, cache policy, registration workflow proof and timeout/refresh behavior. Detailed PPSK/device/invoice APIs remain in their respective workflows.
