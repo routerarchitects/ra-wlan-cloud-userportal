@@ -113,10 +113,11 @@ void HandleParentalControlMutationResult(RESTAPIHandler &handler,
     if (mutation.response->has("config-raw")) {
         g_state.applyCalls++;
     }
-    if (successResponse == MutationSuccessResponse::ReturnObjectWithoutConfigRaw && mutation.response->has("config-raw")) {
-        mutation.response->remove("config-raw");
+    Poco::JSON::Object::Ptr response = mutation.response;
+    if (successResponse == MutationSuccessResponse::ReturnObjectWithoutConfigRaw && response->has("config-raw")) {
+        response->remove("config-raw");
     }
-    handler.ReturnObject(*mutation.response);
+    handler.ReturnObject(*response);
 }
 
 } // namespace OpenWifi::RESTAPI::ParentalControl
