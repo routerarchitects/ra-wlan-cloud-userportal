@@ -1443,6 +1443,34 @@ components:
             $ref: '#/components/schemas/GroupScheduleLink'
       additionalProperties: false
 
+    ScheduleGroupLinkRequest:
+      type: object
+      description: Bulk request for linking one or more subscriber-scoped parental-control groups to an existing schedule.
+      required:
+        - group_ids
+      properties:
+        group_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+      additionalProperties: false
+
+    ScheduleGroupLinkResponse:
+      type: object
+      description: Response containing the resulting subscriber-scoped group-schedule links after linking groups to a schedule.
+      required:
+        - links
+      properties:
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupScheduleLink'
+      additionalProperties: false
+
 paths:
   /subscriber:
     post:
@@ -2440,6 +2468,46 @@ paths:
                   $ref: '#/components/schemas/GroupListItem'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Schedules
+      summary: Link multiple groups to a schedule
+      description: Atomically appends one or more parental-control groups (up to 20 per request) to an existing schedule for the authenticated subscriber. Duplicate group IDs in the request payload are rejected with HTTP 400. Groups already linked to the schedule are handled idempotently. If any group does not exist or belongs to another subscriber, no links are created and HTTP 404 is returned.
+      operationId: linkScheduleGroups
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: schedule_id
+          required: true
+          description: Parental-control schedule identifier.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleGroupLinkRequest'
+      responses:
+        '200':
+          description: Groups linked to the schedule successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleGroupLinkResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Unauthorized'
         '404':

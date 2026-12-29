@@ -396,6 +396,53 @@ void TestGetScheduleGroupsNotFound() {
     Expect(actualObject != nullptr, "Error object populated on failure");
 }
 
+void TestCreateScheduleGroupsSuccess() {
+    Poco::JSON::Object body;
+    auto groupIds = Poco::JSON::Array::Ptr(new Poco::JSON::Array());
+    groupIds->add("11111111-1111-4111-8111-111111111111");
+    groupIds->add("22222222-2222-4222-8222-222222222222");
+    body.set("group_ids", groupIds);
+
+    auto response = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+    response->set("links", Poco::JSON::Array::Ptr(new Poco::JSON::Array()));
+    response->set("config-raw", Poco::JSON::Array::Ptr(new Poco::JSON::Array()));
+    g_state.nextObject = response;
+
+    Poco::Net::HTTPResponse::HTTPStatus callStatus = Poco::Net::HTTPResponse::HTTP_INTERNAL_SERVER_ERROR;
+    Poco::JSON::Object::Ptr actualResponse;
+    Expect(OpenWifi::SDK::ParentalControl::CreateScheduleGroups(
+               nullptr, "sub-123", "sch-456", body, callStatus, actualResponse),
+           "CreateScheduleGroups should succeed on HTTP 200");
+    ExpectEq(g_state.lastMethod, std::string("POST"), "POST method should be used");
+    ExpectEq(g_state.lastEndpoint,
+             std::string("/api/v1/subscribers/sub-123/schedules/sch-456/groups"),
+             "Target endpoint must match Mango LinkScheduleGroups route");
+    Expect(g_state.lastBodyJson.find("group_ids") != std::string::npos, "POST body should include group_ids");
+}
+
+void TestCreateScheduleGroupsNotFound() {
+    Poco::JSON::Object body;
+    auto groupIds = Poco::JSON::Array::Ptr(new Poco::JSON::Array());
+    groupIds->add("11111111-1111-4111-8111-111111111111");
+    body.set("group_ids", groupIds);
+
+    auto errorObject = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+    auto err = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+    err->set("code", "group_not_found");
+    err->set("message", "Group not found");
+    errorObject->set("error", err);
+    g_state.nextObject = errorObject;
+    g_state.nextStatus = Poco::Net::HTTPResponse::HTTP_NOT_FOUND;
+
+    Poco::Net::HTTPResponse::HTTPStatus callStatus;
+    Poco::JSON::Object::Ptr actualResponse;
+    Expect(!OpenWifi::SDK::ParentalControl::CreateScheduleGroups(
+               nullptr, "sub-123", "sch-456", body, callStatus, actualResponse),
+           "CreateScheduleGroups should return false on HTTP 404");
+    ExpectEq(static_cast<int>(callStatus), 404, "Status should be 404");
+    Expect(actualResponse != nullptr, "Error object populated on failure");
+}
+
 void TestCreateGroupScheduleSuccess() {
     Poco::JSON::Object body;
     body.set("schedule_id", "schedule-1");
@@ -1296,6 +1343,8 @@ const std::vector<std::pair<std::string, std::function<void()>>> kTests = {
     {"GetGroupSchedulesSuccess", TestGetGroupSchedulesSuccess},
     {"GetScheduleGroupsSuccess", TestGetScheduleGroupsSuccess},
     {"GetScheduleGroupsNotFound", TestGetScheduleGroupsNotFound},
+    {"CreateScheduleGroupsSuccess", TestCreateScheduleGroupsSuccess},
+    {"CreateScheduleGroupsNotFound", TestCreateScheduleGroupsNotFound},
     {"CreateGroupScheduleSuccess", TestCreateGroupScheduleSuccess},
     {"GetGroupScheduleSuccess", TestGetGroupScheduleSuccess},
     {"DeleteGroupScheduleSuccessRequiresConfigRaw", TestDeleteGroupScheduleSuccessRequiresConfigRaw},
