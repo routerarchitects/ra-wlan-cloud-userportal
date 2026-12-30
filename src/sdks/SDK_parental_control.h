@@ -80,6 +80,11 @@ namespace OpenWifi::SDK::ParentalControl {
 						   Poco::JSON::Array::Ptr &ArrayResponse,
 						   Poco::JSON::Object::Ptr &ObjectResponse);
 
+	bool CreateScheduleGroups(RESTAPIHandler *client, const std::string &SubscriberId,
+							  const std::string &ScheduleId, const Poco::JSON::Object &Body,
+							  Poco::Net::HTTPResponse::HTTPStatus &CallStatus,
+							  Poco::JSON::Object::Ptr &CallResponse);
+
 	// =========================================================================
 	// Group Devices
 	// =========================================================================

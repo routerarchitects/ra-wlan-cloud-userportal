@@ -246,6 +246,7 @@ struct StubState {
     Poco::JSON::Object::Ptr gatewayConfigureResponse = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
     std::string configuredSerial;
     Poco::JSON::Object::Ptr configuredObject;
+    int gatewayConfigureCalls = 0;
 };
 
 StubState g_state;
@@ -343,6 +344,7 @@ bool GetConfig(RESTAPIHandler *, const std::string &, Poco::Net::HTTPResponse::H
 
 bool Configure(RESTAPIHandler *, const std::string &mac, Poco::JSON::Object::Ptr &configuration,
                Poco::Net::HTTPResponse::HTTPStatus &responseStatus, Poco::JSON::Object::Ptr &response) {
+    g_state.gatewayConfigureCalls++;
     g_state.configuredSerial = mac;
     g_state.configuredObject = configuration;
     responseStatus = g_state.gatewayConfigureStatus;
@@ -1882,6 +1884,117 @@ void TestHandleParentalControlMutationResultFailureForwarding() {
     ExpectEq(resObj->getValue<std::string>("ErrorDetails"), "schedule_not_found", "Mutation failure ErrorDetails mapped");
 }
 
+void TestScheduleGroupsGatewayRecoveryAndDownstreamError() {
+    auto buildScheduleGroupsResponse = [](bool includeConfigRaw) {
+        auto obj = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+        auto links = Poco::JSON::Array::Ptr(new Poco::JSON::Array());
+        auto link = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+        link->set("subscriber_id", "sub1");
+        link->set("group_id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        link->set("schedule_id", "22222222-2222-4222-8222-222222222222");
+        link->set("created_at", "2026-12-30T00:00:00Z");
+        links->add(link);
+        obj->set("links", links);
+
+        if (includeConfigRaw) {
+            auto cfgRaw = Poco::JSON::Array::Ptr(new Poco::JSON::Array());
+            auto cmd = Poco::JSON::Array::Ptr(new Poco::JSON::Array());
+            cmd->add("set");
+            cmd->add("firewall.pc_rule_g001_s001_internet.enabled");
+            cmd->add("1");
+            cfgRaw->add(cmd);
+            obj->set("config-raw", cfgRaw);
+        }
+        return obj;
+    };
+
+    // 1. Downstream error makes zero gateway configure calls
+    {
+        ResetStubs();
+        g_state.subscriberDevices = {{"olg", "dc62796520cd"}};
+        FakeResponse response;
+        FakeRequest request("POST", "/api/v1/schedules/22222222-2222-4222-8222-222222222222/groups", "", response);
+        Poco::Logger &logger = Poco::Logger::get("TestLogger");
+        FakeRESTAPIHandler handler(logger, &request, &response);
+
+        OpenWifi::RESTAPI::ParentalControl::MutationCallResult mutation;
+        mutation.success = false;
+        mutation.status = Poco::Net::HTTPResponse::HTTP_NOT_FOUND;
+        mutation.response = new Poco::JSON::Object();
+        auto errDetails = Poco::JSON::Object::Ptr(new Poco::JSON::Object());
+        errDetails->set("code", "schedule_not_found");
+        errDetails->set("message", "Schedule not found");
+        mutation.response->set("error", errDetails);
+
+        OpenWifi::RESTAPI::ParentalControl::HandleParentalControlMutationResult(
+            handler, logger, mutation, "sub1", "op1", "22222222-2222-4222-8222-222222222222",
+            "DoPost", "schedule_groups", /*configRawRequired=*/true, "",
+            OpenWifi::RESTAPI::ParentalControl::MutationSuccessResponse::ReturnObjectWithoutConfigRaw);
+
+        ExpectEq(response.getStatus(), Poco::Net::HTTPResponse::HTTP_NOT_FOUND, "Downstream 404 forwarded");
+        ExpectEq(g_state.gatewayConfigureCalls, 0, "Downstream error must trigger zero gateway configure calls");
+    }
+
+    // 2. First attempt: downstream succeeds, gateway Configure fails -> client receives 500
+    ResetStubs();
+    g_state.subscriberDevices = {{"olg", "dc62796520cd"}};
+    g_state.gatewayConfigureOk = false;
+    g_state.gatewayConfigureStatus = Poco::Net::HTTPResponse::HTTP_BAD_GATEWAY;
+    {
+        FakeResponse response;
+        FakeRequest request("POST", "/api/v1/schedules/22222222-2222-4222-8222-222222222222/groups", "", response);
+        Poco::Logger &logger = Poco::Logger::get("TestLogger");
+        FakeRESTAPIHandler handler(logger, &request, &response);
+
+        OpenWifi::RESTAPI::ParentalControl::MutationCallResult mutation;
+        mutation.success = true;
+        mutation.status = Poco::Net::HTTPResponse::HTTP_OK;
+        mutation.response = buildScheduleGroupsResponse(true);
+
+        OpenWifi::RESTAPI::ParentalControl::HandleParentalControlMutationResult(
+            handler, logger, mutation, "sub1", "op1", "22222222-2222-4222-8222-222222222222",
+            "DoPost", "schedule_groups", /*configRawRequired=*/true, "",
+            OpenWifi::RESTAPI::ParentalControl::MutationSuccessResponse::ReturnObjectWithoutConfigRaw);
+
+        ExpectEq(response.getStatus(), Poco::Net::HTTPResponse::HTTP_INTERNAL_SERVER_ERROR, "First request reports failure when Configure fails");
+        ExpectEq(g_state.gatewayConfigureCalls, 1, "First request attempted Configure once");
+    }
+
+    // 3. Retry with existing links + effective snapshot -> Configure succeeds once, links preserved, config-raw stripped
+    g_state.gatewayConfigureOk = true;
+    g_state.gatewayConfigureStatus = Poco::Net::HTTPResponse::HTTP_OK;
+    {
+        FakeResponse response;
+        FakeRequest request("POST", "/api/v1/schedules/22222222-2222-4222-8222-222222222222/groups", "", response);
+        Poco::Logger &logger = Poco::Logger::get("TestLogger");
+        FakeRESTAPIHandler handler(logger, &request, &response);
+
+        OpenWifi::RESTAPI::ParentalControl::MutationCallResult mutation;
+        mutation.success = true;
+        mutation.status = Poco::Net::HTTPResponse::HTTP_OK;
+        mutation.response = buildScheduleGroupsResponse(true);
+
+        OpenWifi::RESTAPI::ParentalControl::HandleParentalControlMutationResult(
+            handler, logger, mutation, "sub1", "op1", "22222222-2222-4222-8222-222222222222",
+            "DoPost", "schedule_groups", /*configRawRequired=*/true, "",
+            OpenWifi::RESTAPI::ParentalControl::MutationSuccessResponse::ReturnObjectWithoutConfigRaw);
+
+        ExpectEq(response.getStatus(), Poco::Net::HTTPResponse::HTTP_OK, "Retry succeeds");
+        ExpectEq(g_state.gatewayConfigureCalls, 2, "Retry submitted Configure once");
+        ExpectEq(g_state.configuredSerial, std::string("dc62796520cd"), "Configured OLG gateway serial matches");
+        Expect(g_state.configuredObject && g_state.configuredObject->isArray("config-raw"), "Effective config-raw sent to gateway");
+        ExpectEq(static_cast<int>(g_state.configuredObject->getArray("config-raw")->size()), 1, "Effective command count matches");
+
+        Poco::JSON::Parser parser;
+        auto resObj = parser.parse(response.body()).extract<Poco::JSON::Object::Ptr>();
+        Expect(resObj->has("links") && resObj->isArray("links"), "Retry response preserves links");
+        ExpectEq(static_cast<int>(resObj->getArray("links")->size()), 1, "Retry response link count matches");
+        ExpectEq(resObj->getArray("links")->getObject(0)->getValue<std::string>("group_id"),
+                 std::string("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), "Retry response preserves group_id");
+        Expect(!resObj->has("config-raw"), "Retry response strips config-raw");
+    }
+}
+
 const std::vector<std::pair<std::string, std::function<void()>>> kTests = {
     {"ValidateAuthPreconditions", TestValidateAuthPreconditions},
     {"StripConfigRawFromMutationResponse", TestStripConfigRawFromMutationResponse},
@@ -1898,6 +2011,7 @@ const std::vector<std::pair<std::string, std::function<void()>>> kTests = {
     {"ForwardParentalControlErrorResponseOversizedMessageSanitized", TestForwardParentalControlErrorResponseOversizedMessageSanitized},
     {"ForwardParentalControlErrorResponseMalformedOrEmptyFallback", TestForwardParentalControlErrorResponseMalformedOrEmptyFallback},
     {"HandleParentalControlMutationResultFailureForwarding", TestHandleParentalControlMutationResultFailureForwarding},
+    {"ScheduleGroupsGatewayRecoveryAndDownstreamError", TestScheduleGroupsGatewayRecoveryAndDownstreamError},
     {"GetBlockedClientsIncompleteRuleMissingEnabled", TestGetBlockedClientsIncompleteRuleMissingEnabled},
     {"GetBlockedClientsIncompleteRuleMissingSectionDeclaration", TestGetBlockedClientsIncompleteRuleMissingSectionDeclaration},
     {"GetBlockedClientsIncompleteRuleMissingDates", TestGetBlockedClientsIncompleteRuleMissingDates},

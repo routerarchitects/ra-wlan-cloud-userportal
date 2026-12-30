@@ -16,13 +16,14 @@ namespace OpenWifi {
 		                                     bool Internal)
 		    : RESTAPIHandler(bindings, L,
 		                     std::vector<std::string>{Poco::Net::HTTPRequest::HTTP_GET,
+		                                              Poco::Net::HTTPRequest::HTTP_POST,
 		                                              Poco::Net::HTTPRequest::HTTP_OPTIONS},
 		                     Server, TransactionId, Internal, true, false, RESTAPIHandler::RateLimit{.Interval = 1000, .MaxCalls = 100}, true) {}
 
 		static auto PathName() { return std::list<std::string>{"/api/v1/schedules/{schedule_id}/groups"}; }
 
 		void DoGet() override;
-		void DoPost() override {}
+		void DoPost() override;
 		void DoDelete() override {}
 		void DoPut() override {}
 	};

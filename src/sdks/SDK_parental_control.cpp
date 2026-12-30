@@ -174,6 +174,14 @@ namespace OpenWifi::SDK::ParentalControl {
 		return ExecuteGetArray(client, endpoint, CallStatus, ArrayResponse, ObjectResponse);
 	}
 
+	bool CreateScheduleGroups(RESTAPIHandler *client, const std::string &SubscriberId,
+							  const std::string &ScheduleId, const Poco::JSON::Object &Body,
+							  Poco::Net::HTTPResponse::HTTPStatus &CallStatus,
+							  Poco::JSON::Object::Ptr &CallResponse) {
+		std::string endpoint = "/api/v1/subscribers/" + SubscriberId + "/schedules/" + ScheduleId + "/groups";
+		return ExecutePostObject(client, endpoint, Body, 120000, CallStatus, CallResponse);
+	}
+
 	// =========================================================================
 	// Group Devices
 	// =========================================================================
